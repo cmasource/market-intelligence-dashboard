@@ -37,7 +37,13 @@ export function getRetrievalFreshnessStatus(quote: FxQuote, now = new Date()): R
 export function getFreshnessStatus(quote: FxQuote, now = new Date()): FreshnessStatus {
   if (["stale", "unavailable", "error"].includes(quote.status)) return "stale";
   if (!quote.observedAt) {
-    if (quote.sourceDate) return quote.status === "live" ? "fresh" : "warning";
+    if (quote.sourceDate) {
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+      const part = (type: string) => parts.find((item) => item.type === type)?.value;
+      const today = `${part("year")}-${part("month")}-${part("day")}`;
+      if (quote.sourceDate !== today || getRetrievalFreshnessStatus(quote, now) === "stale") return "stale";
+      return quote.status === "live" ? "fresh" : "warning";
+    }
     return "unverifiable";
   }
   const policy = POLICIES[quote.providerId] ?? DEFAULT_POLICY;

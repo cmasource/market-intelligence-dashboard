@@ -94,6 +94,28 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.clear());
 });
 
+test("retains missing bank quotes during a partial refresh and restores them on recovery", async ({ page }) => {
+  let degraded = false;
+  await page.route("**/api/arbitrage/quotes*", (route) => {
+    const fixture = response();
+    if (degraded) {
+      fixture.quotes = fixture.quotes.filter((quote) => quote.providerId !== "brubank-ultra");
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fixture) });
+  });
+  await page.goto("/radar-arbitraje");
+  const card = page.getByTestId("arbitrage-provider-brubank-ultra-usd_bank");
+  await expect(card).toBeVisible();
+  degraded = true;
+  await page.getByRole("button", { name: /Actualizar cotizaciones|Refresh quotes/ }).click();
+  await expect(card).toContainText(/Desactualizada|Stale/);
+  await expect(page.getByTestId("arbitrage-matrix")).not.toContainText("Brubank Ultra");
+  await expect(page.getByText(/Cobertura temporalmente incompleta|Coverage is temporarily incomplete/)).toBeVisible();
+  degraded = false;
+  await page.getByRole("button", { name: /Actualizar cotizaciones|Refresh quotes/ }).click();
+  await expect(card).not.toContainText(/Desactualizada|Stale/);
+});
+
 test("separates assets, shows both user-side prices and constrains routes", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });

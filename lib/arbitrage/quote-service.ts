@@ -6,25 +6,13 @@ import { errorResult } from "./adapters/shared";
 import { PlusQuoteAdapter } from "./adapters/plus";
 import { SupervielleQuoteAdapter } from "./adapters/supervielle";
 import { ARBITRAGE_PROVIDERS } from "./provider-registry";
+import { retainProviderCoverage } from "./resilience";
 import { buildUsdCryptoCircuits } from "./conversion-circuits";
 import type { ArbitrageQuoteProvider, ArbitrageQuotesResponse, ProviderQuoteResult } from "./types";
 
 const adapters: ArbitrageQuoteProvider[] = [new PlusQuoteAdapter(), new BnaQuoteAdapter(), new SupervielleQuoteAdapter(), new CriptoYaStablecoinAdapter(), new ComparaDolarUsdAdapter()];
 const cache = new Map<string, { result: ProviderQuoteResult; expiresAt: number }>();
 const inFlight = new Map<string, Promise<ProviderQuoteResult>>();
-
-function staleFallback(result: ProviderQuoteResult): ProviderQuoteResult {
-  return {
-    ...result,
-    status: "partial",
-    cacheStatus: "stale_fallback",
-    quotes: result.quotes.map((quote) => ({
-      ...quote,
-      status: "stale",
-      warnings: [...new Set([...quote.warnings, "provider_partial_data" as const, "stale_quote" as const])],
-    })),
-  };
-}
 
 async function loadAdapter(adapter: ArbitrageQuoteProvider, forceRefresh: boolean) {
   const now = Date.now();
@@ -35,12 +23,11 @@ async function loadAdapter(adapter: ArbitrageQuoteProvider, forceRefresh: boolea
 
   const request = adapter.fetchQuotes()
     .then((result) => {
-      if (result.status === "error" && !result.quotes.length && cached) return staleFallback(cached.result);
-      const normalized = { ...result, cacheStatus: "refreshed" as const };
+      const normalized = retainProviderCoverage({ ...result, cacheStatus: "refreshed" as const }, cached?.result);
       if (result.quotes.length) cache.set(adapter.id, { result: normalized, expiresAt: Date.now() + adapter.ttlSeconds * 1000 });
       return normalized;
     })
-    .catch((error) => cached ? staleFallback(cached.result) : errorResult(adapter.id, error))
+    .catch((error) => retainProviderCoverage(errorResult(adapter.id, error), cached?.result))
     .finally(() => inFlight.delete(adapter.id));
   inFlight.set(adapter.id, request);
   return request;

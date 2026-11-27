@@ -1,7 +1,8 @@
 "use client";
 
 import { AlertTriangle, ArrowRight, BellRing, CheckCircle2, Clock3, Info, RefreshCw, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { retainRadarCoverage } from "@/lib/arbitrage/resilience";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildOpportunityMatrix, calculateArbitrageOpportunity, findBestOpportunity, findBestPotentialDifference, getFreshnessStatus, rankBuyQuotes, rankSellQuotes } from "@/lib/arbitrage";
 import { getProviderStatusLabel, getProviderTypeLabel, type ArbitrageTranslate } from "@/lib/arbitrage/labels";
@@ -48,6 +49,7 @@ export function ArbitrageRadarPage() {
   const { language, t } = useLanguage();
   const translate = t as ArbitrageTranslate;
   const [payload, setPayload] = useState<ArbitrageQuotesResponse | null>(null);
+  const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
@@ -60,16 +62,19 @@ export function ArbitrageRadarPage() {
   const [alertConfig, setAlertConfig] = useState<{ opportunity: ArbitrageOpportunity; scope: "route" | "any_verified" } | null>(null);
 
   const loadQuotes = useCallback(async (forceRefresh: boolean, signal?: AbortSignal) => {
+    const id = ++requestId.current;
     if (forceRefresh) setRefreshing(true);
     setError(false);
     try {
       const response = await fetch(`/api/arbitrage/quotes${forceRefresh ? "?refresh=1" : ""}`, { signal, cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      setPayload(await response.json() as ArbitrageQuotesResponse);
+      const next = await response.json() as ArbitrageQuotesResponse;
+      if (signal?.aborted || id !== requestId.current) return;
+      setPayload((previous) => retainRadarCoverage(next, previous));
     } catch {
-      if (!signal?.aborted) setError(true);
+      if (!signal?.aborted && id === requestId.current) setError(true);
     } finally {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && id === requestId.current) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -78,9 +83,26 @@ export function ArbitrageRadarPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    queueMicrotask(() => void loadQuotes(false, controller.signal));
+    queueMicrotask(() => {
+      try {
+        const stored = sessionStorage.getItem("cma-radar-coverage-v1");
+        if (stored) {
+          const saved = JSON.parse(stored) as ArbitrageQuotesResponse;
+          if (Array.isArray(saved.quotes) && Array.isArray(saved.providers) && Array.isArray(saved.providerResults)) {
+            setPayload(retainRadarCoverage({ ...saved, quotes: [] }, saved));
+          }
+        }
+      } catch { /* Storage is optional; network loading remains available. */ }
+      void loadQuotes(false, controller.signal);
+    });
     return () => controller.abort();
   }, [loadQuotes]);
+
+  useEffect(() => {
+    if (!payload) return;
+    try { sessionStorage.setItem("cma-radar-coverage-v1", JSON.stringify(payload)); }
+    catch { /* Private mode or quota limits must not interrupt refreshes. */ }
+  }, [payload]);
 
   useEffect(() => {
     const timer = window.setInterval(() => void loadQuotes(false), 60_000);
@@ -99,6 +121,10 @@ export function ArbitrageRadarPage() {
     return true;
   }), [onlyFresh, payload, providers, selectedAsset, selectedTab]);
   const buyQuotes = useMemo(() => rankBuyQuotes(quotes), [quotes]);
+  const displayQuotes = useMemo(() => [...quotes].sort((left, right) => {
+    const staleOrder = Number(getFreshnessStatus(left) === "stale") - Number(getFreshnessStatus(right) === "stale");
+    return staleOrder || (left.userBuysUsdAt ?? Infinity) - (right.userBuysUsdAt ?? Infinity);
+  }), [quotes]);
   const sellQuotes = useMemo(() => rankSellQuotes(quotes), [quotes]);
   const matrix = useMemo(() => validAmount ? buildOpportunityMatrix(quotes, validAmount) : [], [quotes, validAmount]);
   const best = useMemo(() => findBestOpportunity(matrix), [matrix]);
@@ -167,6 +193,11 @@ export function ArbitrageRadarPage() {
         </section>
 
         {error ? <div role="alert" className="flex items-center gap-3 rounded-xl border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-200"><AlertTriangle size={18} aria-hidden="true" />{t("arbitrageLoadError")}</div> : null}
+        {payload && (payload.providerResults.some((result) => result.status === "error" || result.cacheStatus === "stale_fallback") || payload.quotes.some((quote) => quote.status === "stale" && quote.warnings.includes("provider_partial_data"))) ? (
+          <div role="status" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-200">
+            {language === "es" ? "Cobertura temporalmente incompleta. Conservamos las últimas referencias disponibles como desactualizadas; quedan excluidas de rankings, cálculos y rutas hasta que la fuente vuelva a responder." : "Coverage is temporarily incomplete. Last available references are retained as stale and excluded from rankings, calculations and routes until the source recovers."}
+          </div>
+        ) : null}
 
         <section aria-label={language === "es" ? "Activo comparado" : "Compared asset"} className="border-b border-[var(--cma-border-soft)]">
           <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -217,7 +248,7 @@ export function ArbitrageRadarPage() {
               </div>
             </div>
 
-            {quotes.length ? <div className="mt-4 grid gap-4 md:grid-cols-2">{buyQuotes.map((quote) => <ProviderQuoteCard key={quote.id} quote={quote} provider={providers.get(quote.providerId)} asset={selectedAsset} isBestBuy={quote.id === bestBuyId} isBestSell={quote.id === bestSellId} language={language} t={translate} />)}</div> : <div className="mt-4 rounded-xl border border-dashed border-[var(--cma-border-soft)] bg-[var(--cma-bg-panel)] p-8 text-center"><Clock3 size={22} aria-hidden="true" className="mx-auto text-[var(--cma-text-muted)]" /><p className="mt-2 text-sm font-semibold text-[var(--cma-text-primary)]">{t("arbitrageNoQuotes")}</p></div>}
+{quotes.length ? <div className="mt-4 grid gap-4 md:grid-cols-2">{displayQuotes.map((quote) => <ProviderQuoteCard key={quote.id} quote={quote} provider={providers.get(quote.providerId)} asset={selectedAsset} isBestBuy={quote.id === bestBuyId} isBestSell={quote.id === bestSellId} language={language} t={translate} />)}</div> : <div className="mt-4 rounded-xl border border-dashed border-[var(--cma-border-soft)] bg-[var(--cma-bg-panel)] p-8 text-center"><Clock3 size={22} aria-hidden="true" className="mx-auto text-[var(--cma-text-muted)]" /><p className="mt-2 text-sm font-semibold text-[var(--cma-text-primary)]">{t("arbitrageNoQuotes")}</p></div>}
           </section>
 
           <aside className="min-w-0 space-y-5">

@@ -1,23 +1,12 @@
-import type { ArbitrageQuoteProvider, ProviderQuoteResult, QuoteStatus } from "../types";
+import type { ArbitrageQuoteProvider, ProviderQuoteResult } from "../types";
 import { parseNumber, readTextResponse } from "./shared";
 
 const SUPERVIELLE_QUOTES_URL = "https://personas.supervielle.com.ar/Pages/QuotesPanel/Quotes.aspx";
-const ARGENTINA_TIME_ZONE = "America/Argentina/Buenos_Aires";
 
 function stripHtml(value: string) {
   return value.replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
 }
 
-function argentinaDate(value: Date) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: ARGENTINA_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(value);
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 function parseSourceDate(value: string) {
   const match = value.trim().match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
@@ -30,16 +19,6 @@ function parseSourceDate(value: string) {
   return sourceDate;
 }
 
-function sourceDateStatus(sourceDate: string, fetchedAt: string): QuoteStatus {
-  const fetched = new Date(fetchedAt);
-  if (!Number.isFinite(fetched.getTime())) return "stale";
-  const currentDate = argentinaDate(fetched);
-  if (sourceDate === currentDate) return "live";
-  const sourceDay = new Date(`${sourceDate}T12:00:00-03:00`).getTime();
-  const currentDay = new Date(`${currentDate}T12:00:00-03:00`).getTime();
-  if (!Number.isFinite(sourceDay) || sourceDay > currentDay) return "stale";
-  return currentDay - sourceDay <= 24 * 60 * 60 * 1000 ? "delayed" : "stale";
-}
 
 export function parseSupervielleQuotesHtml(html: string, fetchedAt: string): ProviderQuoteResult {
   const sourceDate = parseSourceDate(stripHtml(html.match(/id=["']lblDate["'][^>]*>([\s\S]*?)<\/span>/i)?.[1] ?? ""));
@@ -50,10 +29,13 @@ export function parseSupervielleQuotesHtml(html: string, fetchedAt: string): Pro
     return { providerId: "banco-supervielle", quotes: [], status: "error", fetchedAt, errorCode: "invalid_payload" };
   }
 
-  const status = sourceDateStatus(sourceDate, fetchedAt);
+  // The page heading advances while all rates remain unchanged across days.
+  // It is not a price observation timestamp. Quarantine this feed until a
+  // reliable observation time or an independently verified quote is available.
+  const status = "stale" as const;
   return {
     providerId: "banco-supervielle",
-    status: status === "live" ? "success" : "partial",
+    status: "partial",
     fetchedAt,
     quotes: [{
       id: "banco-supervielle-usd",
@@ -72,10 +54,10 @@ export function parseSupervielleQuotesHtml(html: string, fetchedAt: string): Pro
       status,
       estimatedDelaySeconds: 300,
       sourcePollingIntervalSeconds: 300,
-      availabilityNote: "Cotización vigente para operaciones de Online Banking.",
+      availabilityNote: "Vigencia sin confirmar: la página pública cambia de fecha, pero mantiene los mismos precios. Referencia excluida de rankings y rutas; verificá la cotización en la app del banco.",
       fees: { description: "Costos operativos, límites y precio final deben verificarse antes de confirmar.", confidence: "unknown" },
-      warnings: ["same_holder_required", "costs_unverified", "verify_final_price", ...(status === "stale" ? ["stale_quote" as const] : [])],
-      verification: { quote: "partially_verified", costs: "unverified", limits: "unverified", transferAsset: "partially_verified" },
+      warnings: ["same_holder_required", "costs_unverified", "verify_final_price", "stale_quote", "observed_at_unavailable"],
+      verification: { quote: "reference_only", costs: "unverified", limits: "unverified", transferAsset: "partially_verified" },
     }],
   };
 }

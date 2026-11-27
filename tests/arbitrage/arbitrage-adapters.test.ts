@@ -53,20 +53,20 @@ test("normalizes BNA entity Compra/Venta labels to the user perspective", () => 
   assert.equal(quote?.originalSellLabel, "Compra");
 });
 
-test("Supervielle uses the official page date without inventing a source time", () => {
+test("Supervielle page date never upgrades its unconfirmed price to live", () => {
   const result = parseSupervielleQuotesHtml(`
     <span id="lblDate">20-11-2026</span>
     <table><tr><td class="texto">U$S EEUU</td><td class="coti">1520,50</td><td class="coti">1575,50</td></tr></table>
   `, "2026-11-20T14:45:00.000Z");
   const quote = result.quotes[0];
-  assert.equal(result.status, "success");
+  assert.equal(result.status, "partial");
   assert.equal(quote?.userSellsUsdAt, 1520.5);
   assert.equal(quote?.userBuysUsdAt, 1575.5);
   assert.equal(quote?.sourceDate, "2026-11-20");
   assert.equal(quote?.observedAt, undefined);
-  assert.equal(quote?.status, "live");
-  assert.equal(quote?.verification.quote, "partially_verified");
-  assert.equal(getFreshnessStatus(quote!, new Date("2026-11-20T14:45:00.000Z")), "fresh");
+  assert.equal(quote?.status, "stale");
+  assert.equal(quote?.verification.quote, "reference_only");
+  assert.equal(getFreshnessStatus(quote!, new Date("2026-11-20T14:45:00.000Z")), "stale");
 });
 
 test("Supervielle rejects an old official-page date as stale", () => {
@@ -77,6 +77,15 @@ test("Supervielle rejects an old official-page date as stale", () => {
   assert.equal(result.status, "partial");
   assert.equal(result.quotes[0]?.status, "stale");
   assert.equal(getFreshnessStatus(result.quotes[0]!), "stale");
+});
+
+test("advancing the Supervielle heading date cannot make identical prices operable", () => {
+  for (const day of ["20", "27"]) {
+    const fetchedAt = `2026-11-${day}T15:00:00Z`;
+    const result = parseSupervielleQuotesHtml(`<span id="lblDate">${day}-11-2026</span><tr><td>U$S EEUU</td><td class="coti">1520,50</td><td class="coti">1575,50</td></tr>`, fetchedAt);
+    assert.equal(result.quotes[0]?.status, "stale");
+    assert.match(result.quotes[0]?.availabilityNote ?? "", /Vigencia sin confirmar/);
+  }
 });
 
 test("CriptoYa normalizes effective stablecoin prices, assets, timestamps and reference volume", () => {
