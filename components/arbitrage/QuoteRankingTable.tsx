@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { getInstrumentLabel, getQuoteStatusLabel, getVerificationLabel, type ArbitrageTranslate } from "@/lib/arbitrage/labels";
-import { getFreshnessStatus } from "@/lib/arbitrage/freshness";
+import { getDisplayQuoteStatus, getFreshnessStatus } from "@/lib/arbitrage/freshness";
 import type { FxProvider, FxQuote } from "@/lib/arbitrage/types";
 import type { Language } from "@/lib/i18n/types";
 import { formatAge, formatArs, formatTimestamp, formatUsd } from "./format";
@@ -77,7 +77,7 @@ export function QuoteRankingTable({ mode, quotes, providers, language, t }: Quot
                   <td className="px-4 py-3 text-[var(--cma-text-secondary)]">{provider?.operates24x7 ? t("arbitrage24x7") : t("arbitrageBusinessHours")}</td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-semibold ${freshness === "fresh" ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" : freshness === "stale" ? "border-rose-400/30 bg-rose-400/10 text-rose-300" : "border-amber-400/30 bg-amber-400/10 text-amber-300"}`}>
-                      {getQuoteStatusLabel(quote.status, t)}
+                      {getQuoteStatusLabel(getDisplayQuoteStatus(quote), t)}
                     </span>
                   </td>
                   <td className="px-4 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-xs font-semibold ${quote.verification.quote === "verified" ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" : quote.verification.quote === "reference_only" ? "border-sky-400/30 bg-sky-400/10 text-sky-300" : "border-amber-400/30 bg-amber-400/10 text-amber-300"}`}>{getVerificationLabel(quote.verification.quote, t)}</span></td>

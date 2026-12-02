@@ -117,6 +117,7 @@ export class CriptoYaStablecoinAdapter implements ArbitrageQuoteProvider {
     return {
       ...normalized,
       status: "partial",
+      errorCode: "upstream_unavailable",
       quotes: normalized.quotes.map((quote) => ({
         ...quote,
         warnings: [...new Set([...quote.warnings, "provider_partial_data" as const])],

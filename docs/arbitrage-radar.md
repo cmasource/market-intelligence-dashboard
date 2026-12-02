@@ -98,3 +98,9 @@ Las fuentes públicas pueden cambiar estructura o disponibilidad. La cotización
 ## 20. Próximas fases
 
 Confirmar mediante documentación contractual las comisiones, límites y monto final de Plus, Banco Nación y Fiwind; buscar timestamp o SLA de origen para las referencias de ComparaDólar; evaluar acceso formal a Dolarito sólo si su cobertura justifica el costo; agregar adapters directos cuando exista una fuente pública legítima y estable; y, en otra tarea independiente, diseñar preferencias o alertas sin ejecutar operaciones.
+
+## 21. Frescura y cobertura (2 de diciembre de 2026)
+
+Las referencias de ComparaDólar con intervalo configurado de 300 segundos admiten hasta 600 segundos antes de advertir demora y hasta 900 antes de excluirse de rankings y rutas. `stale: true` del origen sigue excluyendo de inmediato. La ingesta y la interfaz usan la misma política y la etiqueta se recalcula con la edad actual del dato.
+
+Los avisos distinguen fallas de actualización (`errorCode` o estado error), referencias conservadas tras perder cobertura (`retainedFromPrevious`) y precios demorados/vencidos. `provider_partial_data` por sí solo expresa información limitada del agregador y no prueba una desconexión. Supervielle sigue en cuarentena con advertencia propia y fuera de rutas.

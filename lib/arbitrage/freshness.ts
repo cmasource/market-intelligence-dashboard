@@ -14,6 +14,13 @@ const POLICIES: Record<string, FreshnessPolicy> = {
   fiwind: DEFAULT_POLICY,
 };
 
+function policyFor(providerId: string, pollingIntervalSeconds?: number): FreshnessPolicy {
+  // Allow two polling cycles before warning, three before excluding routes.
+  // Explicit source staleness always takes precedence in getFreshnessStatus.
+  if (pollingIntervalSeconds === 300) return { freshSeconds: 600, warningSeconds: 900 };
+  return POLICIES[providerId] ?? DEFAULT_POLICY;
+}
+
 export function quoteAgeSeconds(quote: FxQuote, now = new Date()) {
   if (!quote.observedAt) return Number.POSITIVE_INFINITY;
   const observed = new Date(quote.observedAt).getTime();
@@ -46,19 +53,27 @@ export function getFreshnessStatus(quote: FxQuote, now = new Date()): FreshnessS
     }
     return "unverifiable";
   }
-  const policy = POLICIES[quote.providerId] ?? DEFAULT_POLICY;
+  const policy = policyFor(quote.providerId, quote.sourcePollingIntervalSeconds);
   const age = quoteAgeSeconds(quote, now);
   if (age > policy.warningSeconds) return "stale";
   if (quote.status === "delayed" || age > policy.freshSeconds) return "warning";
   return "fresh";
 }
 
-export function deriveQuoteStatus(providerId: string, observedAt: string, now = new Date()): QuoteStatus {
-  const policy = POLICIES[providerId] ?? DEFAULT_POLICY;
+export function deriveQuoteStatus(providerId: string, observedAt: string, now = new Date(), pollingIntervalSeconds?: number): QuoteStatus {
+  const policy = policyFor(providerId, pollingIntervalSeconds);
   const observed = new Date(observedAt).getTime();
   if (!Number.isFinite(observed)) return "stale";
   const age = Math.max(0, Math.floor((now.getTime() - observed) / 1000));
   if (age > policy.warningSeconds) return "stale";
   if (age > policy.freshSeconds) return "delayed";
   return "live";
+}
+
+export function getDisplayQuoteStatus(quote: FxQuote, now = new Date()): QuoteStatus {
+  if (quote.status === "error" || quote.status === "unavailable") return quote.status;
+  const freshness = getFreshnessStatus(quote, now);
+  if (freshness === "stale") return "stale";
+  if (freshness === "warning") return "delayed";
+  return quote.status;
 }

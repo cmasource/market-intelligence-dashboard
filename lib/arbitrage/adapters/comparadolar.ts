@@ -92,7 +92,7 @@ export function normalizeComparaDolarUsdPayload(payload: unknown, fetchedAt: str
     const status = sourceStale
       ? "stale" as const
       : observedAt
-        ? deriveQuoteStatus(mapping.providerId, observedAt, new Date(fetchedAt))
+        ? deriveQuoteStatus(mapping.providerId, observedAt, new Date(fetchedAt), 300)
         : "delayed" as const;
     const warnings: ArbitrageIssueCode[] = ["costs_unverified", "verify_final_price", "provider_partial_data"];
     if (!observedAt) warnings.push("observed_at_unavailable");

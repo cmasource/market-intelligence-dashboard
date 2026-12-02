@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { retainMissingQuotes, retainProviderCoverage } from "../../lib/arbitrage/resilience";
 import { rankBuyQuotes } from "../../lib/arbitrage/calculations";
-import { getFreshnessStatus } from "../../lib/arbitrage/freshness";
+import { deriveQuoteStatus, getDisplayQuoteStatus, getFreshnessStatus } from "../../lib/arbitrage/freshness";
+import { getCoverageHealth } from "../../lib/arbitrage/coverage-health";
 import type { FxQuote, ProviderQuoteResult } from "../../lib/arbitrage/types";
 
 const now = new Date();
@@ -33,4 +34,29 @@ test("date-only sources expire after retrieval failures and at the Argentina day
   assert.equal(getFreshnessStatus(dated, new Date("2026-11-25T23:01:00Z")), "fresh");
   assert.equal(getFreshnessStatus(dated, new Date("2026-11-25T23:11:00Z")), "stale");
   assert.equal(getFreshnessStatus({ ...dated, fetchedAt: "2026-11-26T03:00:00Z" }, new Date("2026-11-26T03:01:00Z")), "stale");
+});
+
+test("five-minute feeds tolerate polling delay consistently in adapter and display", () => {
+  const observedAt = "2026-12-02T13:00:00Z";
+  for (const [minutes, status, freshness] of [[6, "live", "fresh"], [10, "live", "fresh"], [11, "delayed", "warning"], [15, "delayed", "warning"], [16, "stale", "stale"]] as const) {
+    const at = new Date(Date.parse(observedAt) + minutes * 60000);
+    const q = { ...quote("bank"), providerId: "banco-bica", observedAt, sourcePollingIntervalSeconds: 300 };
+    assert.equal(deriveQuoteStatus(q.providerId, observedAt, at, 300), status);
+    assert.equal(getFreshnessStatus(q, at), freshness);
+    assert.equal(getDisplayQuoteStatus(q, at), status);
+    assert.equal(getFreshnessStatus({ ...q, status: "stale" }, at), "stale");
+  }
+});
+
+test("expired aggregate references do not imply missing coverage or a connection failure", () => {
+  const expired = { ...quote("expired"), status: "stale" as const, warnings: ["provider_partial_data" as const] };
+  const partial = result([expired]);
+  const health = getCoverageHealth({ quotes: [expired], providerResults: [partial] }, now);
+  assert.equal(health.expiredCount, 1);
+  assert.equal(health.retainedCount, 0);
+  assert.deepEqual(health.failedSources, []);
+  const fallback = retainProviderCoverage(result([]), partial);
+  const failedHealth = getCoverageHealth({ quotes: fallback.quotes, providerResults: [{ ...fallback, errorCode: "timeout" }] }, now);
+  assert.equal(failedHealth.retainedCount, 1);
+  assert.deepEqual(failedHealth.failedSources, ["test"]);
 });

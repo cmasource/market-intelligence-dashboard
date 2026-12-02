@@ -3,6 +3,7 @@
 import { AlertTriangle, ArrowRight, BellRing, CheckCircle2, Clock3, Info, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { retainRadarCoverage } from "@/lib/arbitrage/resilience";
+import { getCoverageHealth } from "@/lib/arbitrage/coverage-health";
 import { AppShell } from "@/components/layout/AppShell";
 import { buildOpportunityMatrix, calculateArbitrageOpportunity, findBestOpportunity, findBestPotentialDifference, getFreshnessStatus, rankBuyQuotes, rankSellQuotes } from "@/lib/arbitrage";
 import { getProviderStatusLabel, getProviderTypeLabel, type ArbitrageTranslate } from "@/lib/arbitrage/labels";
@@ -143,6 +144,7 @@ export function ArbitrageRadarPage() {
     ? calculateArbitrageOpportunity(selectedSource, selectedDestination, validAmount)
     : undefined;
   const bestBuyId = buyQuotes[0]?.id;
+  const health = payload ? getCoverageHealth(payload) : null;
   const bestSellId = sellQuotes[0]?.id;
 
   function selectAsset(asset: TransferAsset) {
@@ -193,9 +195,14 @@ export function ArbitrageRadarPage() {
         </section>
 
         {error ? <div role="alert" className="flex items-center gap-3 rounded-xl border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-200"><AlertTriangle size={18} aria-hidden="true" />{t("arbitrageLoadError")}</div> : null}
-        {payload && (payload.providerResults.some((result) => result.status === "error" || result.cacheStatus === "stale_fallback") || payload.quotes.some((quote) => quote.status === "stale" && quote.warnings.includes("provider_partial_data"))) ? (
+        {health && (health.failedSources.length > 0 || health.retainedCount > 0) ? (
           <div role="status" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-200">
-            {language === "es" ? "Cobertura temporalmente incompleta. Conservamos las últimas referencias disponibles como desactualizadas; quedan excluidas de rankings, cálculos y rutas hasta que la fuente vuelva a responder." : "Coverage is temporarily incomplete. Last available references are retained as stale and excluded from rankings, calculations and routes until the source recovers."}
+            {language === "es" ? `Cobertura temporalmente incompleta. ${health.failedSources.length} fuente(s) no pudieron actualizarse. ${health.retainedCount} referencia(s) conservadas de una consulta anterior, excluidas de rankings y rutas.` : `Coverage is temporarily incomplete. ${health.failedSources.length} source(s) could not refresh. ${health.retainedCount} reference(s) retained from a previous check, excluded from rankings and routes.`}
+          </div>
+        ) : null}
+        {health && (health.delayedCount > 0 || health.expiredCount > 0) ? (
+          <div role="status" className="rounded-xl border border-sky-400/20 bg-sky-400/5 p-4 text-sm text-[var(--cma-text-secondary)]">
+            {language === "es" ? `Actualización de precios: ${health.delayedCount} referencia(s) demoradas y ${health.expiredCount} vencidas. Las vencidas se muestran como referencia y no participan en rutas; esto no implica una falla de conexión.` : `Price updates: ${health.delayedCount} delayed and ${health.expiredCount} expired reference(s). Expired prices remain visible but are excluded from routes; this does not indicate a connection failure.`}
           </div>
         ) : null}
 

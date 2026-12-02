@@ -116,6 +116,18 @@ test("retains missing bank quotes during a partial refresh and restores them on 
   await expect(card).not.toContainText(/Desactualizada|Stale/);
 });
 
+test("expired prices show an age notice without claiming incomplete coverage", async ({ page }) => {
+  const fixture = response();
+  const bank = fixture.quotes.find((quote) => quote.providerId === "brubank-ultra")!;
+  Object.assign(bank, { observedAt: new Date(Date.now() - 16 * 60000).toISOString(), status: "live", sourcePollingIntervalSeconds: 300 });
+  await mockQuotes(page, fixture);
+  await page.goto("/radar-arbitraje");
+  await expect(page.getByTestId("arbitrage-provider-brubank-ultra-usd_bank")).toContainText(/Desactualizada|Stale/);
+  await expect(page.getByText(/Actualización de precios:|Price updates:/)).toBeVisible();
+  await expect(page.getByText(/Cobertura temporalmente incompleta|Coverage is temporarily incomplete/)).toHaveCount(0);
+  await expect(page.getByTestId("arbitrage-matrix")).not.toContainText("Brubank Ultra");
+});
+
 test("separates assets, shows both user-side prices and constrains routes", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });

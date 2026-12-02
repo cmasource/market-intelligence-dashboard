@@ -135,6 +135,7 @@ export type FxQuote = {
   status: QuoteStatus;
   estimatedDelaySeconds?: number;
   sourcePollingIntervalSeconds?: number;
+  retainedFromPrevious?: boolean;
   availabilityNote?: string;
   fees?: QuoteFees;
   limits?: QuoteLimits;

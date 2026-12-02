@@ -11,6 +11,7 @@ export function retainMissingQuotes(current: FxQuote[], previous: FxQuote[], now
   return [...current, ...retained.map((quote): FxQuote => ({
     ...quote,
     status: "stale",
+    retainedFromPrevious: true,
     warnings: [...new Set([...quote.warnings, "provider_partial_data" as const, "stale_quote" as const])],
   }))];
 }

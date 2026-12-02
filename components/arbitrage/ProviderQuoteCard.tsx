@@ -1,5 +1,5 @@
 import { Clock3, ExternalLink, Info, ShieldCheck, Trophy } from "lucide-react";
-import { getFreshnessStatus, getRetrievalFreshnessStatus, type RetrievalFreshnessStatus } from "@/lib/arbitrage/freshness";
+import { getDisplayQuoteStatus, getFreshnessStatus, getRetrievalFreshnessStatus, type RetrievalFreshnessStatus } from "@/lib/arbitrage/freshness";
 import { getInstrumentLabel, getQuoteStatusLabel, getVerificationLabel, type ArbitrageTranslate } from "@/lib/arbitrage/labels";
 import type { FxProvider, FxQuote, TransferAsset } from "@/lib/arbitrage/types";
 import type { Language } from "@/lib/i18n/types";
@@ -46,7 +46,7 @@ export function ProviderQuoteCard({ quote, provider, asset, isBestBuy, isBestSel
     ? retrievalFreshness === "stale"
       ? (language === "es" ? "Consulta CMA demorada" : "CMA check delayed")
       : (language === "es" ? `Consulta CMA ${fetchedLabel}` : `CMA check ${fetchedLabel}`)
-    : getQuoteStatusLabel(quote.status, t);
+    : getQuoteStatusLabel(getDisplayQuoteStatus(quote), t);
   const isCompositeFiwindRoute = quote.providerId === "fiwind" && quote.instrument === "crypto_usd_route";
 
   return (
